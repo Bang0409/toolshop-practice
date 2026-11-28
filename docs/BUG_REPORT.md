@@ -2,7 +2,7 @@
 
 A defect counts when: green on PROD, red on BUGGY, evidence attached (trace or screenshot), and you can say what was expected and what happened. Several red tests from one defect = one bug.
 
-Run: `python -m pytest tests/buoi4 --screenshot only-on-failure --tracing retain-on-failure`, DATE_HERE, COMMIT_HERE
+Run: `python -m pytest tests/buoi4 --screenshot only-on-failure --tracing retain-on-failure`, 2026-11-28, c348974
 
 Validation result: PROD — 7 passed; BUGGY — 7 failed.
 
