@@ -25,55 +25,119 @@ from pages.login_page import LoginPage
 def test_b4_a_add_to_cart_shows_a_toast(page):
     """Goal: user gets feedback after add-to-cart. Precondition: none. Expected: a toast appears."""
     product = HomePage(page).open().open_product("Combination Pliers").add_to_cart()
-    expect(product.toast.first).to_be_visible()  # LOOSE: what does the toast say?
+    expect(product.toast.first).to_have_text("Product added to shopping cart.")
+
 
 
 @pytest.mark.regression
 @pytest.mark.ui
 def test_b4_b_cart_has_a_total(page):
-    """Goal: cart shows prices. Precondition: one product, quantity 2. Expected: a positive total."""
-    cart = HomePage(page).open().open_product("Combination Pliers").add_to_cart(quantity=2).go_to_cart()
+    """Verify product quantity, line price and cart total."""
+    product = HomePage(page).open().open_product("Combination Pliers")
+
+    expect(product.unit_price).to_be_visible()
+    unit_price = product.price()
+    quantity = 2
+    expected_total = round(unit_price * quantity, 2)
+
+    cart = product.add_to_cart(quantity=quantity).go_to_cart()
+
     expect(cart.product_titles.first).to_have_text("Combination Pliers")
-    assert cart.total_value() > 0  # LOOSE: is every line right?
+    expect(cart.quantities.first).to_have_value(str(quantity))
+    expect(cart.line_prices.first).to_be_visible()
+
+    line_totals = cart.line_totals()
+
+    assert line_totals == pytest.approx([expected_total]), (
+        f"Wrong line totals: expected {[expected_total]}, got {line_totals}"
+    )
+
+    expect(cart.total).to_be_visible()
+    actual_total = cart.total_value()
+
+    assert actual_total == pytest.approx(expected_total), (
+        f"Wrong cart total: expected {expected_total}, got {actual_total}"
+    )
+
+
 
 
 @pytest.mark.regression
 @pytest.mark.ui
 def test_b4_c_search_without_results_counts_zero(page):
-    """Goal: empty search state. Precondition: none. Expected: result counter says 0."""
+    """Verify the empty search result message."""
     home = HomePage(page).open().search("zzz-no-such-tool")
-    expect(home.search_result_count).to_contain_text("0")  # LOOSE: is the user told why the grid is empty?
+
+    expect(home.search_completed).to_be_attached()
+    expect(home.search_result_count).to_have_text(
+    "0 products found for 'zzz-no-such-tool'"
+)
+    expect(home.no_results).to_be_visible()
+    expect(home.no_results).to_have_text("There are no products found.")
+
+
 
 
 @pytest.mark.regression
 @pytest.mark.ui
 def test_b4_d_login_empty_form_stays_on_login(page):
-    """Goal: validation of the login form. Precondition: none. Expected: user stays on the login page."""
+    """Verify validation messages for empty email and password."""
     login = LoginPage(page).open()
     login.submit_button.click()
-    expect(page).to_have_url(re.compile(r"/auth/login$"))  # LOOSE: which messages are shown?
+
+    expect(page).to_have_url(re.compile(r"/auth/login$"))
+    expect(login.email_error).to_have_text("Email is required")
+    expect(login.password_error).to_have_text("Password is required")
+
 
 
 @pytest.mark.regression
 @pytest.mark.ui
 def test_b4_e_header_has_contact_and_search(page):
-    """Goal: header controls exist. Precondition: none. Expected: Contact link and Search button visible."""
+    """Verify the Contact menu and Search button labels."""
     home = HomePage(page).open()
-    expect(home.nav_contact).to_be_visible()  # LOOSE: read the labels
-    expect(home.search_button).to_be_visible()
+
+    expect(home.nav_contact).to_have_text("Contact")
+    expect(home.search_button).to_have_text("Search")
+
+
 
 
 @pytest.mark.regression
 @pytest.mark.ui
-def test_b4_f_home_lists_products(page):
-    """Goal: catalogue is browsable. Precondition: none. Expected: products are listed."""
+def test_b4_f_home_lists_products(page, api):
+    """Verify pagination when products exceed one page."""
     home = HomePage(page).open()
-    expect(home.product_names.first).to_be_visible()  # LOOSE: can the user reach ALL products? (hint: GET /products total vs per_page)
+    expect(home.product_names.first).to_be_visible()
+
+    meta = api.get("/products", params={"page": 1}).json()
+
+    if meta["total"] > meta["per_page"]:
+        expect(home.pagination_next).to_be_visible()
+
+
 
 
 @pytest.mark.regression
 @pytest.mark.api
 def test_b4_g_search_api_finds_wrench(api):
-    """Goal: search endpoint answers. Precondition: none. Expected: results for 'wrench'."""
-    names = [p["name"] for p in api.get("/products/search", params={"q": "wrench"}).json()["data"]]
-    assert len(names) > 0  # LOOSE: are they all wrenches?
+    """Verify that all search results match the keyword wrench."""
+    names = [
+        p["name"]
+        for p in api.get(
+            "/products/search",
+            params={"q": "wrench"}
+        ).json()["data"]
+    ]
+
+    assert len(names) > 0, "Search returned no products"
+
+    wrong_names = [
+        name for name in names
+        if "wrench" not in name.lower()
+    ]
+
+    assert not wrong_names, (
+        f"Search for 'wrench' returned unrelated products: {wrong_names}"
+    )
+
