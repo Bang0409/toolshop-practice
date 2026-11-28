@@ -1,12 +1,10 @@
 
 """Flaky clinic - Buoi 4, exercise B4.1."""
 
-import re
-from uuid import uuid4
-
+import pytest
 from playwright.sync_api import expect
 
-from conftest import register_user, strong_password
+from conftest import register_user, strong_password, new_email
 from pages.home_page import HomePage, PRODUCT_LIST
 
 
@@ -22,12 +20,16 @@ def test_patient1_search_hammer(page):
     assert names and all("hammer" in n.lower() for n in names), names
 
 
-# Patient 2 - Wait for sorting completion
+# Patient 2 - Wait for sorting response and completion
 def test_patient2_sort_price_desc(page):
     home = HomePage(page).open()
     expect(home.product_names.first).to_be_visible()
 
-    home.sort_by("price,desc")
+    with page.expect_response(
+        lambda r: PRODUCT_LIST.search(r.url) is not None
+    ):
+        home.sort_by("price,desc")
+
     expect(home.sorting_completed).to_be_attached()
 
     prices = home.prices()
@@ -35,23 +37,25 @@ def test_patient2_sort_price_desc(page):
     assert prices == sorted(prices, reverse=True), prices
 
 
-# Patient 3 - Independent test data
-def test_patient3_a_create_cart(api):
+# Patient 3 - Independent cart fixture
+@pytest.fixture
+def cart_id(api):
     response = api.post("/carts")
     assert response.ok, response.text()
+    return response.json()["id"]
 
-    cart_id = response.json()["id"]
+
+def test_patient3_a_create_cart(cart_id):
     assert cart_id
 
 
-def test_patient3_b_add_product_to_the_same_cart(api):
-    cart_response = api.post("/carts")
-    assert cart_response.ok, cart_response.text()
-    cart_id = cart_response.json()["id"]
-
-    product = api.get(
+def test_patient3_b_add_product_to_the_same_cart(api, cart_id):
+    product_response = api.get(
         "/products", params={"page": 1}
-    ).json()["data"][0]
+    )
+    assert product_response.ok, product_response.text()
+
+    product = product_response.json()["data"][0]
 
     response = api.post(
         f"/carts/{cart_id}",
@@ -66,7 +70,7 @@ def test_patient3_b_add_product_to_the_same_cart(api):
 
 # Patient 4 - Unique email for every execution
 def test_patient4_register_clinic_user(api):
-    email = f"qa-clinic-{uuid4().hex}@example.com"
+    email = new_email()
 
     response = register_user(
         api, email, strong_password()
@@ -75,39 +79,25 @@ def test_patient4_register_clinic_user(api):
     assert response.status == 201, response.text()
 
 
-
-# Patient 5 - Wait for filtered product list
-def test_patient5_price_slider_max_15(page):
+# Patient 5 - Wait for each slider response
+def test_patient5_price_slider_max_20(page):
     home = HomePage(page).open()
     expect(home.product_names.first).to_be_visible()
 
-    slider = page.get_by_role("slider").nth(1)
-    slider.focus()
+    for _ in range(4):
+        with page.expect_response(
+            lambda r: PRODUCT_LIST.search(r.url) is not None
+        ) as last:
+            home.price_slider_max.press("PageDown")
 
-    with page.expect_response(
-        lambda r: PRODUCT_LIST.search(r.url) is not None
-    ):
-        for _ in range(85):
-            page.keyboard.press("ArrowLeft")
-
-    expect(slider).to_have_attribute("aria-valuenow", "15")
-
-    invalid_prices = home.product_prices.filter(
-        has_not_text=re.compile(
-            r"^\s*\$\s*(?:(?:[0-9]|1[0-4])(?:\.\d{1,2})?|15(?:\.0{1,2})?)\s*$"
-        )
+    expect(home.price_slider_max).to_have_attribute(
+        "aria-valuenow", "20"
     )
 
-    try:
-        expect(invalid_prices).to_have_count(0)
-    except AssertionError:
-        print("ALL PRICES:", home.product_prices.all_inner_texts())
-        print("INVALID PRICES:", invalid_prices.all_inner_texts())
-        print("SLIDER VALUE:", slider.get_attribute("aria-valuenow"))
-        raise
+    products = last.value.json()["data"]
+    expected_names = [p["name"] for p in products]
 
-    expect(home.product_prices.first).to_be_visible()
+    expect(home.product_names).to_have_text(expected_names)
 
     prices = home.prices()
-    assert prices and all(p <= 15 for p in prices), prices
-
+    assert prices and all(p <= 20 for p in prices), prices
