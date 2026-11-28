@@ -7,7 +7,7 @@ from pages.contact_page import ContactPage
 @pytest.mark.regression
 @pytest.mark.ui
 def test_b4_ai_contact_subject_required(page):
-    """Verify that Subject is required when submitting the contact form."""
+    """Verify exact validation message when Subject is empty."""
     contact = ContactPage(page).open()
 
     contact.first_name.fill("Automation")
@@ -17,9 +17,15 @@ def test_b4_ai_contact_subject_required(page):
         "This is an automated test for contact subject validation."
     )
 
-    # Leave Subject unselected.
+    # Verify the precondition before submitting.
+    expect(contact.subject).to_have_value("")
+
     contact.submit()
 
-    expect(
-        contact.errors.filter(has_text="Subject is required")
-    ).to_be_visible()
+    # Verify the exact validation message.
+    subject_error = contact.errors.filter(
+        has_text="Subject is required"
+    )
+
+    expect(subject_error).to_be_visible()
+    expect(subject_error).to_have_text("Subject is required")
